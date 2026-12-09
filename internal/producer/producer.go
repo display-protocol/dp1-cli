@@ -4,6 +4,7 @@
 package producer
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -36,4 +37,36 @@ func CheckPlaylist(p *pl.Playlist) error {
 	}
 	return fmt.Errorf("dpVersion %s requires provenance.contract.chainId on every evm onChain/seriesRegistry contract (DP-1 §6); missing on %s",
 		p.DPVersion, strings.Join(parts, ", "))
+}
+
+// DecodeDraft decodes an unsigned playlist for [CheckPlaylist], reading the top-level dpVersion
+// and items by exact JSON key.
+//
+// A draft cannot go through dp1.ParseAndValidatePlaylist, which requires signatures, and a plain
+// json.Unmarshal into Playlist matches keys case-insensitively: a schema-unknown "DPVersion":
+// "1.1.0" or "Items": [] would replace the validated member and let a non-conforming 1.2.0 draft
+// skip the producer rule, only to be refused later by sign. Items still decode through
+// PlaylistItem.UnmarshalJSON, which reads provenance by exact key itself. Other top-level fields
+// come from the plain decode; nothing here acts on them.
+func DecodeDraft(data []byte) (*pl.Playlist, error) {
+	var p pl.Playlist
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, err
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, err
+	}
+	p.DPVersion, p.Items = "", nil
+	if raw, ok := top["dpVersion"]; ok {
+		if err := json.Unmarshal(raw, &p.DPVersion); err != nil {
+			return nil, fmt.Errorf("dpVersion: %w", err)
+		}
+	}
+	if raw, ok := top["items"]; ok {
+		if err := json.Unmarshal(raw, &p.Items); err != nil {
+			return nil, fmt.Errorf("items: %w", err)
+		}
+	}
+	return &p, nil
 }

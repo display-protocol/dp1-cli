@@ -63,6 +63,19 @@ func TestExecute_playlistValidate_chainIDProducerRule(t *testing.T) {
 		t.Fatalf("error does not name the rule and item: %s", out)
 	}
 
+	// A case-variant top-level member is unknown to the schema and must not replace the member
+	// the rule reads: the draft below is still a non-conforming 1.2.0 document.
+	for name, alias := range map[string]string{
+		"DPVersion alias": `,"DPVersion":"1.1.0"}`,
+		"Items alias":     `,"Items":[]}`,
+	} {
+		doc := playlistDoc("1.2.0", "")
+		doc = append(doc[:len(doc)-1], alias...)
+		if _, err := runCLI(t, "playlist", "validate", writeFile(t, "alias.json", doc), "--allow-unsigned"); err == nil {
+			t.Errorf("%s: non-conforming 1.2.0 draft validated", name)
+		}
+	}
+
 	for name, doc := range map[string][]byte{
 		"1.2.0 with chainId":    playlistDoc("1.2.0", "eip155:42161"),
 		"1.1.0 without chainId": playlistDoc("1.1.0", ""),

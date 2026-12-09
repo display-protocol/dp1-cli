@@ -39,3 +39,23 @@ func TestCheckPlaylist(t *testing.T) {
 		t.Fatal("non-semver dpVersion accepted")
 	}
 }
+
+func TestDecodeDraft_exactKeys(t *testing.T) {
+	t.Parallel()
+	p, err := DecodeDraft([]byte(`{"dpVersion":"1.2.0","DPVersion":"1.1.0","title":"t","items":[{"source":"https://a"}],"Items":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.DPVersion != "1.2.0" || len(p.Items) != 1 || p.Title != "t" {
+		t.Fatalf("case variants replaced exact members: %+v", p)
+	}
+	p, err = DecodeDraft([]byte(`{"DPVersion":"1.2.0","Items":[{"source":"https://a"}]}`))
+	if err != nil || p.DPVersion != "" || p.Items != nil {
+		t.Fatalf("case variants alone filled fields: %+v %v", p, err)
+	}
+	for _, bad := range []string{`{`, `{"dpVersion":1}`, `{"items":{}}`} {
+		if _, err := DecodeDraft([]byte(bad)); err == nil {
+			t.Errorf("%s decoded", bad)
+		}
+	}
+}

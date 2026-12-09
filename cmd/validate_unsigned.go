@@ -6,7 +6,6 @@ import (
 
 	dp1 "github.com/display-protocol/dp1-go"
 	dp1ch "github.com/display-protocol/dp1-go/extension/channels"
-	pl "github.com/display-protocol/dp1-go/playlist"
 	"github.com/display-protocol/dp1-go/playlistgroup"
 	"github.com/spf13/cobra"
 
@@ -49,13 +48,14 @@ func validatePlaylist(data []byte, allowUnsigned bool) (output.ValidateOK, error
 	if !allowUnsigned || !validateerr.OnlyMissingSignature(err) {
 		return output.ValidateOK{}, err
 	}
-	var draft pl.Playlist
-	if err := json.Unmarshal(data, &draft); err != nil {
+	// An unsigned draft cannot go through dp1.ParseAndValidatePlaylist; DecodeDraft reads the
+	// members the producer rule depends on by exact key, as that parser does. Catching the rule
+	// here, before sign, is the point of validating a draft.
+	draft, err := producer.DecodeDraft(data)
+	if err != nil {
 		return output.ValidateOK{}, fmt.Errorf("decode playlist (unsigned draft): %w", err)
 	}
-	// An unsigned draft cannot go through dp1.ParseAndValidatePlaylist, so it is checked on a
-	// plain decode. Catching the rule here, before sign, is the point of validating a draft.
-	if err := producer.CheckPlaylist(&draft); err != nil {
+	if err := producer.CheckPlaylist(draft); err != nil {
 		return output.ValidateOK{}, err
 	}
 	return output.ValidateOK{
