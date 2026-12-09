@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/display-protocol/dp1-cli/v2/internal/output"
+	"github.com/display-protocol/dp1-cli/v2/internal/producer"
 	"github.com/display-protocol/dp1-cli/v2/internal/validateerr"
 )
 
@@ -35,6 +36,9 @@ func init() {
 func validatePlaylist(data []byte, allowUnsigned bool) (output.ValidateOK, error) {
 	p, err := dp1.ParseAndValidatePlaylist(data)
 	if err == nil {
+		if err := producer.CheckPlaylist(p); err != nil {
+			return output.ValidateOK{}, err
+		}
 		return output.ValidateOK{
 			Resource:  "playlist",
 			DPVersion: p.DPVersion,
@@ -48,6 +52,11 @@ func validatePlaylist(data []byte, allowUnsigned bool) (output.ValidateOK, error
 	var draft pl.Playlist
 	if err := json.Unmarshal(data, &draft); err != nil {
 		return output.ValidateOK{}, fmt.Errorf("decode playlist (unsigned draft): %w", err)
+	}
+	// An unsigned draft cannot go through dp1.ParseAndValidatePlaylist, so it is checked on a
+	// plain decode. Catching the rule here, before sign, is the point of validating a draft.
+	if err := producer.CheckPlaylist(&draft); err != nil {
+		return output.ValidateOK{}, err
 	}
 	return output.ValidateOK{
 		Resource:      "playlist",

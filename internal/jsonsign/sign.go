@@ -10,6 +10,8 @@ import (
 	dp1 "github.com/display-protocol/dp1-go"
 	"github.com/display-protocol/dp1-go/playlist"
 	"github.com/display-protocol/dp1-go/sign"
+
+	"github.com/display-protocol/dp1-cli/v2/internal/producer"
 )
 
 // AppendEd25519 signs orig (same bytes hashing expects), preserves unknown JSON keys,
@@ -84,10 +86,15 @@ func signatureSameSignerSlot(a, b playlist.Signature) bool {
 	return strings.EqualFold(strings.TrimSpace(a.Role), strings.TrimSpace(b.Role))
 }
 
-// ValidatePlaylist wires [dp1.ParseAndValidatePlaylist].
+// ValidatePlaylist wires [dp1.ParseAndValidatePlaylist], then the producer rules the schema cannot
+// check ([producer.CheckPlaylist]). sign runs it on the signed result and publish on the bytes it
+// is about to send, so the CLI neither writes nor publishes a non-conforming playlist.
 func ValidatePlaylist(b []byte) error {
-	_, err := dp1.ParseAndValidatePlaylist(b)
-	return err
+	p, err := dp1.ParseAndValidatePlaylist(b)
+	if err != nil {
+		return err
+	}
+	return producer.CheckPlaylist(p)
 }
 
 // ValidateChannel wires [dp1.ParseAndValidateChannel].

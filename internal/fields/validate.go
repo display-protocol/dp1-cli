@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	pl "github.com/display-protocol/dp1-go/playlist"
 )
 
 var (
@@ -14,7 +16,24 @@ var (
 	slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	// uuidPattern matches RFC 4122 version 4 UUID strings (hex, version nibble 4, RFC variant).
 	uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	// evmReference and tezosReference are the CAIP-2 references the DP-1 v1.2.0 schema accepts
+	// under chain evm and tezos ($defs/ChainAgreement): a decimal EIP-155 chain id, and a Tezos
+	// network chain id (Net and 12 Base58 characters).
+	evmReference   = regexp.MustCompile(`^[1-9][0-9]*$`)
+	tezosReference = regexp.MustCompile(`^Net[1-9A-HJ-NP-Za-km-z]{12}$`)
+	// decimalPattern matches the decimal-string form of a provenance seriesId.
+	decimalPattern = regexp.MustCompile(`^[0-9]+$`)
 )
+
+// SeriesIDEmptyOK accepts blank input; otherwise requires decimal digits. A seriesId may be too
+// large for a JSON number (a 256-bit id), so it is taken as text.
+func SeriesIDEmptyOK(s string) error {
+	s = strings.TrimSpace(s)
+	if s == "" || decimalPattern.MatchString(s) {
+		return nil
+	}
+	return fmt.Errorf("must be decimal digits")
+}
 
 // SemVer validates a non-empty semver string major.minor.patch (e.g. 1.1.0).
 func SemVer(s string) error {
@@ -95,4 +114,48 @@ func DID(s string) error {
 		return fmt.Errorf("must start with did:method:…")
 	}
 	return nil
+}
+
+// ChainFamily accepts the DP-1 provenance chain families (core §6). A family says how to read
+// a contract's address and standard; it names no network — that is ChainID's job.
+func ChainFamily(s string) error {
+	switch strings.TrimSpace(s) {
+	case pl.ChainEVM, pl.ChainTezos, pl.ChainBitmark, pl.ChainOther:
+		return nil
+	default:
+		return fmt.Errorf("must be one of evm, tezos, bitmark, other")
+	}
+}
+
+// ChainIDFor returns a validator for a CAIP-2 chainId written beside the given chain family
+// (DP-1 v1.2.0 §6 "Network"). It mirrors the schema's agreement rule so the prompt refuses what
+// validation would refuse later: eip155:<decimal> under evm, tezos:Net… under tezos, any other
+// namespace under other, and no chainId at all under bitmark.
+func ChainIDFor(chain string) func(string) error {
+	return func(s string) error {
+		s = strings.TrimSpace(s)
+		ns, ref, err := pl.ParseChainID(s)
+		if err != nil {
+			return fmt.Errorf("must be a CAIP-2 chain id such as eip155:1 or tezos:NetXdQprcVkpaWU")
+		}
+		switch strings.TrimSpace(chain) {
+		case pl.ChainEVM:
+			if ns != "eip155" || !evmReference.MatchString(ref) {
+				return fmt.Errorf("chain evm needs eip155:<decimal chain id>, e.g. eip155:8453")
+			}
+		case pl.ChainTezos:
+			if ns != "tezos" || !tezosReference.MatchString(ref) {
+				return fmt.Errorf("chain tezos needs tezos:<network chain id>, e.g. tezos:NetXdQprcVkpaWU (not tezos:mainnet)")
+			}
+		case pl.ChainOther:
+			if ns == "eip155" || ns == "tezos" {
+				return fmt.Errorf("namespace %s belongs to chain %s, not other", ns, map[string]string{"eip155": "evm", "tezos": "tezos"}[ns])
+			}
+		case pl.ChainBitmark:
+			return fmt.Errorf("chain bitmark carries no chainId")
+		default:
+			return fmt.Errorf("set chain before chainId")
+		}
+		return nil
+	}
 }

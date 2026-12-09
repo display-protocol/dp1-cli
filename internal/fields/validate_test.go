@@ -77,3 +77,58 @@ func TestDID(t *testing.T) {
 		}
 	}
 }
+
+func TestChainFamily(t *testing.T) {
+	for _, s := range []string{"evm", "tezos", "bitmark", " other "} {
+		if err := ChainFamily(s); err != nil {
+			t.Fatalf("ChainFamily(%q): %v", s, err)
+		}
+	}
+	for _, s := range []string{"", "ethereum", "EVM"} {
+		if err := ChainFamily(s); err == nil {
+			t.Fatalf("ChainFamily(%q): want error", s)
+		}
+	}
+}
+
+func TestChainIDFor(t *testing.T) {
+	ok := map[string][]string{
+		"evm":   {"eip155:1", "eip155:8453", " eip155:42161 "},
+		"tezos": {"tezos:NetXdQprcVkpaWU"},
+		"other": {"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"},
+	}
+	for chain, ids := range ok {
+		for _, id := range ids {
+			if err := ChainIDFor(chain)(id); err != nil {
+				t.Errorf("%s %q: %v", chain, id, err)
+			}
+		}
+	}
+	bad := map[string][]string{
+		"evm":     {"", "42161", "eip155:arbitrum", "eip155:0", "tezos:NetXdQprcVkpaWU"},
+		"tezos":   {"tezos:mainnet", "eip155:1"},
+		"other":   {"eip155:1", "tezos:NetXdQprcVkpaWU", "not caip"},
+		"bitmark": {"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"},
+		"":        {"eip155:1"},
+	}
+	for chain, ids := range bad {
+		for _, id := range ids {
+			if err := ChainIDFor(chain)(id); err == nil {
+				t.Errorf("%s %q: want error", chain, id)
+			}
+		}
+	}
+}
+
+func TestSeriesIDEmptyOK(t *testing.T) {
+	for _, s := range []string{"", " ", "0", "777", "115792089237316195423570985008687907853269984665640564039457584007913129639935"} {
+		if err := SeriesIDEmptyOK(s); err != nil {
+			t.Fatalf("SeriesIDEmptyOK(%q): %v", s, err)
+		}
+	}
+	for _, s := range []string{"-1", "1.5", "0x1f", "abc"} {
+		if err := SeriesIDEmptyOK(s); err == nil {
+			t.Fatalf("SeriesIDEmptyOK(%q): want error", s)
+		}
+	}
+}

@@ -16,7 +16,7 @@ import (
 func Playlist() (*pl.Playlist, error) {
 	tracker := ask.NewFieldTracker()
 
-	verDefault := "1.1.0"
+	verDefault := "1.2.0"
 	tracker.Display()
 	ver, err := ask.LineWithTracker(tracker, "dpVersion", verDefault, false, fields.SemVer)
 	if err != nil {
@@ -360,7 +360,7 @@ func promptDisplayPrefs(tracker *ask.FieldTracker) (*pl.DisplayPrefs, error) {
 			return nil, err
 		}
 		ip := &pl.InteractionPrefs{
-			Mouse: &pl.MousePrefs{Click: mp, Scroll: ms, Drag: md, Hover: mh},
+			Mouse: mousePrefs(mp, ms, md, mh),
 		}
 		ip.Keyboard = splitComma(rawKeys)
 		d.Interaction = ip
@@ -463,18 +463,15 @@ func promptProvenance(tracker *ask.FieldTracker) (*pl.ProvenanceBlock, error) {
 	if needContract {
 		c := &pl.ProvenanceContract{}
 		tracker.Display()
-		ch, err := ask.LineWithTracker(tracker, `contract.chain (evm|tezos|bitmark|other)`, "", false, func(s string) error {
-			switch strings.TrimSpace(s) {
-			case "evm", "tezos", "bitmark", "other":
-				return nil
-			default:
-				return fmt.Errorf(`invalid`)
-			}
-		})
+		ch, err := ask.LineWithTracker(tracker, `contract.chain (evm|tezos|bitmark|other)`, "", false, fields.ChainFamily)
 		if err != nil {
 			return nil, err
 		}
-		c.Chain = ch
+		c.Chain = strings.TrimSpace(ch)
+		c.ChainID, err = promptChainID(tracker, "contract", c.Chain)
+		if err != nil {
+			return nil, err
+		}
 		tracker.Display()
 		st, err := ask.LineWithTracker(tracker, `contract.standard (erc721|erc1155|fa2|other)`, "", true, func(s string) error {
 			switch strings.TrimSpace(s) {
@@ -494,11 +491,11 @@ func promptProvenance(tracker *ask.FieldTracker) (*pl.ProvenanceBlock, error) {
 			return nil, err
 		}
 		tracker.Display()
-		if si, err := ask.IntEmptyOKWithTracker(tracker, "contract.seriesId integer (optional)"); err != nil {
+		si, err := ask.LineWithTracker(tracker, "contract.seriesId decimal (optional)", "", true, fields.SeriesIDEmptyOK)
+		if err != nil {
 			return nil, err
-		} else if si != nil {
-			c.SeriesID = si
 		}
+		c.SeriesID = seriesID(si)
 		tracker.Display()
 		c.TokenID, err = ask.LineWithTracker(tracker, "contract.tokenId (optional)", "", true, nil)
 		if err != nil {
@@ -528,22 +525,17 @@ func promptProvenance(tracker *ask.FieldTracker) (*pl.ProvenanceBlock, error) {
 		depNum := 1
 		for {
 			tracker.Display()
-			dchain, err := ask.LineWithTracker(tracker, fmt.Sprintf(`[Dependency %d] chain (leave empty when done)`, depNum), "", true, func(s string) error {
-				if strings.TrimSpace(s) == "" {
-					return nil
-				}
-				switch strings.TrimSpace(s) {
-				case "evm", "tezos", "bitmark", "other":
-					return nil
-				default:
-					return fmt.Errorf(`invalid`)
-				}
-			})
+			dchain, err := ask.LineWithTracker(tracker, fmt.Sprintf(`[Dependency %d] chain (leave empty when done)`, depNum), "", true, fields.ChainFamily)
 			if err != nil {
 				return nil, err
 			}
-			if strings.TrimSpace(dchain) == "" {
+			dchain = strings.TrimSpace(dchain)
+			if dchain == "" {
 				break
+			}
+			dchainID, err := promptChainID(tracker, fmt.Sprintf("[Dependency %d]", depNum), dchain)
+			if err != nil {
+				return nil, err
 			}
 			tracker.Display()
 			std, err := ask.LineWithTracker(tracker, fmt.Sprintf(`[Dependency %d] standard`, depNum), "", false, func(s string) error {
@@ -564,6 +556,7 @@ func promptProvenance(tracker *ask.FieldTracker) (*pl.ProvenanceBlock, error) {
 			}
 			p.Dependencies = append(p.Dependencies, pl.ProvenanceDep{
 				Chain:    dchain,
+				ChainID:  dchainID,
 				Standard: std,
 				URI:      du,
 			})
@@ -572,6 +565,118 @@ func promptProvenance(tracker *ask.FieldTracker) (*pl.ProvenanceBlock, error) {
 	}
 
 	return p, nil
+}
+
+// Well-known EVM networks offered when a contract's chain is evm (DP-1 v1.2.0 §6). The list is
+// a convenience, not a whitelist: the last choice takes any eip155 chain id.
+var evmNetworks = []struct{ ID, Name string }{
+	{"eip155:1", "Ethereum"},
+	{"eip155:8453", "Base"},
+	{"eip155:42161", "Arbitrum One"},
+	{"eip155:10", "OP Mainnet"},
+}
+
+const (
+	otherEVMNetwork = "another EVM network (enter its eip155 chain id)"
+	tezosMainnet    = "tezos:NetXdQprcVkpaWU"
+	// noChainID is typed to leave an optional chainId out when the prompt offers a default.
+	noChainID = "none"
+)
+
+// evmNetworkChoices is the select list for an evm chainId: each known network, then free entry.
+func evmNetworkChoices() []string {
+	out := make([]string, 0, len(evmNetworks)+1)
+	for _, n := range evmNetworks {
+		out = append(out, n.ID+" ("+n.Name+")")
+	}
+	return append(out, otherEVMNetwork)
+}
+
+// chainIDFromChoice maps a select choice back to its chainId; ok is false for free entry.
+func chainIDFromChoice(choice string) (string, bool) {
+	for _, n := range evmNetworks {
+		if strings.HasPrefix(choice, n.ID+" ") {
+			return n.ID, true
+		}
+	}
+	return "", false
+}
+
+// optionalChainID validates an optional chainId prompt: empty or "none" leaves it out.
+func optionalChainID(chain string) func(string) error {
+	check := fields.ChainIDFor(chain)
+	return func(s string) error {
+		if t := strings.TrimSpace(s); t == "" || t == noChainID {
+			return nil
+		}
+		return check(s)
+	}
+}
+
+// promptChainID asks for the CAIP-2 network of a contract or dependency whose chain family is
+// already known. evm requires one: the family names no network, and from dpVersion 1.2.0 an
+// evm contract without chainId is non-conforming (DP-1 §6). tezos defaults to mainnet and may
+// be left out; other is optional; bitmark carries none, so it is not asked.
+func promptChainID(tracker *ask.FieldTracker, prefix, chain string) (string, error) {
+	label := prefix + ".chainId"
+	if strings.HasPrefix(prefix, "[") {
+		label = prefix + " chainId"
+	}
+	switch chain {
+	case pl.ChainEVM:
+		tracker.Display()
+		_, choice, err := ask.SelectWithTracker(tracker, label+" (network)", evmNetworkChoices())
+		if err != nil {
+			return "", err
+		}
+		if id, ok := chainIDFromChoice(choice); ok {
+			return id, nil
+		}
+		tracker.Display()
+		id, err := ask.LineWithTracker(tracker, label+" (eip155:<chain id>)", "", false, fields.ChainIDFor(chain))
+		return strings.TrimSpace(id), err
+	case pl.ChainTezos:
+		tracker.Display()
+		id, err := ask.LineWithTracker(tracker, label+` (CAIP-2; "none" to omit)`, tezosMainnet, false, optionalChainID(chain))
+		return normalizeOptionalChainID(id), err
+	case pl.ChainOther:
+		tracker.Display()
+		id, err := ask.LineWithTracker(tracker, label+" (CAIP-2, optional)", "", true, optionalChainID(chain))
+		return normalizeOptionalChainID(id), err
+	default:
+		return "", nil
+	}
+}
+
+func normalizeOptionalChainID(s string) string {
+	if t := strings.TrimSpace(s); t != noChainID {
+		return t
+	}
+	return ""
+}
+
+// seriesID converts the seriesId prompt's decimal text; blank means absent. The text form keeps
+// ids too large for a JSON number exact; dp1-go writes small ones back as integers.
+func seriesID(s string) *pl.SeriesID {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	id := pl.SeriesID(s)
+	return &id
+}
+
+// mousePrefs sets only the flags the operator enabled. dp1-go reads an explicit false as revoking
+// an interaction a lower layer (defaults, a ref manifest) enabled, so a "no" answer must leave
+// the flag absent, as the plain bool fields of earlier dp1-go versions did on the wire.
+func mousePrefs(click, scroll, drag, hover bool) *pl.MousePrefs {
+	flag := func(b bool) *bool {
+		if !b {
+			return nil
+		}
+		return &b
+	}
+	return &pl.MousePrefs{Click: flag(click), Scroll: flag(scroll), Drag: flag(drag), Hover: flag(hover)}
 }
 
 func nonEmpty() func(string) error {

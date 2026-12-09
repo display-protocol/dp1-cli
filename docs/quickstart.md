@@ -14,7 +14,9 @@ This page shows a minimal first run with **dp1-cli**, the open-source command-li
 
 ## Version note
 
-This quickstart follows **DP-1 core [v1.1.0](https://github.com/display-protocol/dp1/blob/main/core/v1.1.0/spec.md)** (`dpVersion: "1.1.0"`). In that version, each playlist item's `id` is a **UUID**, and a valid document has either a **`signatures[]`** block (recommended) or the legacy top-level **`signature`** field.
+This quickstart follows **DP-1 core [v1.2.0](https://github.com/display-protocol/dp1/blob/main/core/v1.2.0/spec.md)** (`dpVersion: "1.2.0"`). Each playlist item's `id` is a **UUID**, and a valid document has either a **`signatures[]`** block (recommended) or the legacy top-level **`signature`** field.
+
+v1.2.0 adds **`provenance.contract.chainId`**, a [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) id naming the network a contract is on (`eip155:1` Ethereum, `eip155:8453` Base, `eip155:42161` Arbitrum One, `tezos:NetXdQprcVkpaWU` Tezos). `chain: "evm"` names only a family, never Ethereum mainnet, so a `1.2.0` playlist must give `chainId` for every `evm` contract of type `onChain` or `seriesRegistry`. `validate`, `sign` and `publish` refuse a `1.2.0` playlist that leaves it out; a `1.1.0` playlist is unaffected.
 
 The sample below uses a **`signatures[]`** object with **placeholder** `sig` and `payload_hash` values so you can run `validate` and see the shape. Those placeholders are not a real signed playlist, and **`dp1-cli playlist sign`** keeps signatures already in the file: delete the `signatures` array before you sign, or **`verify`** and **publish** fail.
 
@@ -34,7 +36,7 @@ See the [main README](../README.md) for install, config (`~/.dp1/config.yaml`), 
 
 ```json
 {
-  "dpVersion": "1.1.0",
+  "dpVersion": "1.2.0",
   "id": "385f79b6-a45f-4c1c-8080-e93a192adccc",
   "title": "Minimal DP-1 Playlist",
   "created": "2025-10-17T07:02:03Z",
@@ -44,7 +46,17 @@ See the [main README](../README.md) for install, config (`~/.dp1/config.yaml`), 
       "title": "Example Item",
       "source": "https://example.com/artwork.html",
       "duration": 30,
-      "license": "open"
+      "license": "open",
+      "provenance": {
+        "type": "onChain",
+        "contract": {
+          "chain": "evm",
+          "chainId": "eip155:8453",
+          "standard": "erc721",
+          "address": "0x47a91457a3a1f700097199fd63c039c4784384ab",
+          "tokenId": "0"
+        }
+      }
     }
   ],
   "signatures": [
@@ -79,8 +91,9 @@ For signing and verification flows, see [`docs/cli_design.md`](cli_design.md).
 
 ## Common failure points
 
-- Wrong `dpVersion` for the document you intend to support (this page targets **`1.1.0`**).
-- Invalid item `id` for v1.1.0 (must be a **UUID**, not an arbitrary string).
+- Wrong `dpVersion` for the document you intend to support (this page targets **`1.2.0`**).
+- Invalid item `id` (must be a **UUID**, not an arbitrary string).
+- A `1.2.0` playlist with an `evm` contract and no **`chainId`**, or a `chainId` that disagrees with `chain` (`eip155:*` goes with `evm`, `tezos:*` with `tezos`; `bitmark` takes none).
 - Missing **`signatures`** and **`signature`** (the schema requires at least one).
 - Signature mismatch caused by payload changes after signing.
 - Placeholder **`sig`** / **`payload_hash`** pass structural validation but fail **`verify`** — delete the placeholder entry, then run **`playlist sign`**. `sign` replaces only an entry with the same `kid` and `role` as your key.
