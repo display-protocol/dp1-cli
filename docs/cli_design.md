@@ -73,6 +73,7 @@ Unsupported URL schemes are rejected explicitly.
 - **`--allow-unsigned`:** when schema validation fails **only** because `signatures` / legacy `signature` are missing or `signatures` is an empty array, treat the document as a valid **unsigned draft** (decode fields for output; does not verify cryptographic signatures). Any other schema error still fails. Use after **`create`** and before **`sign`**; **`publish`** and **`verify`** still require a fully valid signed document.
 - Human success: short summary with id/title/version fields when present; unsigned drafts include a note to run **`sign`** next.
 - JSON success: see **`ValidateOK`** in `internal/output` (`ok: true`; `unsignedDraft: true` when `--allow-unsigned` accepted a signature-only failure).
+- **Producer rules (playlists):** after schema validation, `internal/producer` applies the DP-1 rules the schema cannot check. Today that is DP-1 v1.2.0 §6: a playlist declaring **`dpVersion` ≥ 1.2.0** must carry **`provenance.contract.chainId`** on every contract whose `chain` is `evm` and whose provenance `type` is `onChain` or `seriesRegistry`. A violation fails `validate` (signed or `--allow-unsigned` draft) with an error naming each item as `items[<index>] (id <id>)`. Documents declaring an earlier `dpVersion` are not affected. **`sign`** and **`publish`** apply the same check (see below).
 
 ### `verify <source>`
 
@@ -83,6 +84,7 @@ Unsupported URL schemes are rejected explicitly.
 ### `create`
 
 - Interactive draft to stdout or **`-o` / `--output`** path. Drafts are **unsigned**; run **`sign`** before relying on them for publish or verification.
+- **`playlist create`** defaults **`dpVersion`** to **`1.2.0`**. Its provenance prompts ask for **`chainId`** right after each `chain` (contract and every dependency): **`evm`** requires one, chosen from Ethereum (`eip155:1`), Base (`eip155:8453`), Arbitrum One (`eip155:42161`), OP Mainnet (`eip155:10`) or any other `eip155:<chain id>`; **`tezos`** defaults to `tezos:NetXdQprcVkpaWU` (type `none` to omit); **`other`** is optional; **`bitmark`** is not asked (it carries none). Each value is checked against the family as the schema does. `contract.seriesId` is entered as decimal text, so ids too large for a JSON number stay exact. Mouse interaction flags answered "no" are left out of the document rather than written as `false`, which dp1-go reads as revoking an inherited interaction.
 - **`playlist create`**, **`group create`**, and **`channel create`** share a baseline prompt order where it fits: optional resource **id** (UUID v4, generated when blank), **title**, optional **slug** (when blank, the CLI derives one capped at **24 characters**: a truncated normalized title stem plus `-` and the **last 12-character hexadecimal block of a UUID v4**; if the title cannot be normalized, the slug is **24 random `a-z` / `0-9` characters** — no generic stem like `untitled`), optional **created** (default now), then type-specific prompts. **`channel create`** asks extension **version** first (playlist **`dpVersion`** analogue).
 
 ### `sign <file>`
@@ -92,6 +94,7 @@ Unsupported URL schemes are rejected explicitly.
 - **`--role`:** valid roles include `curator`, `feed`, `agent`, `institution`, `licensor`, and (for channels) `publisher`. Defaults: **`playlist sign`** and **`group sign`** default to **`curator`**; **`channel sign`** defaults to **`publisher`**.
 - **`--ts`:** RFC3339 timestamp (default: now).
 - **`--output` / `-o`:** write signed doc (default: overwrite `<file>`; `-` for stdout).
+- **`playlist sign`** validates the signed result, including the producer rules above, before writing it: a `1.2.0` playlist with an `evm` contract missing `chainId` is refused and nothing is written.
 
 ### `publish <source>`
 
@@ -104,6 +107,7 @@ Unsupported URL schemes are rejected explicitly.
   | channel | `/api/v1/channels` |
 
 - **`--feed-url`:** override env/config for this invocation.
+- **`playlist publish`** applies the producer rules above before sending, so a non-conforming `1.2.0` playlist is never posted.
 - Success when HTTP status is **`201 Created`**; the CLI prints the response body (pretty-printed in human mode when valid JSON).
 - JSON success: **`PublishOK`** (`ok`, `resource`, `feed`, `statusCode`, `response`).
 

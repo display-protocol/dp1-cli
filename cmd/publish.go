@@ -10,6 +10,7 @@ import (
 	"github.com/display-protocol/dp1-cli/v2/internal/config"
 	"github.com/display-protocol/dp1-cli/v2/internal/feed"
 	"github.com/display-protocol/dp1-cli/v2/internal/input"
+	"github.com/display-protocol/dp1-cli/v2/internal/jsonsign"
 	"github.com/display-protocol/dp1-cli/v2/internal/output"
 )
 
@@ -47,10 +48,7 @@ func init() {
 }
 
 func runPlaylistPublish(cmd *cobra.Command, args []string) error {
-	return runPublish(cmd, args[0], "playlist publish", "playlist", feed.Playlist, func(b []byte) error {
-		_, err := dp1.ParseAndValidatePlaylist(b)
-		return err
-	})
+	return runPublish(cmd, args[0], "playlist publish", "playlist", feed.Playlist, jsonsign.ValidatePlaylist)
 }
 
 func runChannelPublish(cmd *cobra.Command, args []string) error {

@@ -6,11 +6,11 @@ import (
 
 	dp1 "github.com/display-protocol/dp1-go"
 	dp1ch "github.com/display-protocol/dp1-go/extension/channels"
-	pl "github.com/display-protocol/dp1-go/playlist"
 	"github.com/display-protocol/dp1-go/playlistgroup"
 	"github.com/spf13/cobra"
 
 	"github.com/display-protocol/dp1-cli/v2/internal/output"
+	"github.com/display-protocol/dp1-cli/v2/internal/producer"
 	"github.com/display-protocol/dp1-cli/v2/internal/validateerr"
 )
 
@@ -35,6 +35,9 @@ func init() {
 func validatePlaylist(data []byte, allowUnsigned bool) (output.ValidateOK, error) {
 	p, err := dp1.ParseAndValidatePlaylist(data)
 	if err == nil {
+		if err := producer.CheckPlaylist(p); err != nil {
+			return output.ValidateOK{}, err
+		}
 		return output.ValidateOK{
 			Resource:  "playlist",
 			DPVersion: p.DPVersion,
@@ -45,9 +48,15 @@ func validatePlaylist(data []byte, allowUnsigned bool) (output.ValidateOK, error
 	if !allowUnsigned || !validateerr.OnlyMissingSignature(err) {
 		return output.ValidateOK{}, err
 	}
-	var draft pl.Playlist
-	if err := json.Unmarshal(data, &draft); err != nil {
+	// An unsigned draft cannot go through dp1.ParseAndValidatePlaylist; DecodeDraft reads the
+	// members the producer rule depends on by exact key, as that parser does. Catching the rule
+	// here, before sign, is the point of validating a draft.
+	draft, err := producer.DecodeDraft(data)
+	if err != nil {
 		return output.ValidateOK{}, fmt.Errorf("decode playlist (unsigned draft): %w", err)
+	}
+	if err := producer.CheckPlaylist(draft); err != nil {
+		return output.ValidateOK{}, err
 	}
 	return output.ValidateOK{
 		Resource:      "playlist",

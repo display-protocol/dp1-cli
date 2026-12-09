@@ -23,6 +23,7 @@ Operator → dp1-cli → dp1-go (validate / sign / verify)
 | **Signing helpers** | `internal/jsonsign`, `internal/signkey` | Add or refresh multi-signatures (same **kid**/**role** replaces an existing entry); preserve unknown fields; resolve private key (flag → env → config). |
 | **Verification** | `internal/verify` | Signature checks after schema validation (v1.1+ multi-sig and legacy paths). |
 | **Interactive create** | `internal/create`, `internal/ask`, `internal/fields` | Guided drafts and field validation for `create` subcommands. |
+| **Producer rules** | `internal/producer` | DP-1 rules the JSON Schema cannot check (e.g. v1.2.0 §6 `chainId` on `evm` contracts), applied by `validate`, `sign` and `publish` through dp1-go helpers. |
 | **Identifiers** | `internal/uuid` | UUID generation where the CLI assigns new document ids in drafts. |
 
 ---
