@@ -1,81 +1,25 @@
 # AGENTS.md — dp1-cli
 
-Contract for coding agents. Cursor loads granular rules from `.cursor/rules/`; this file is the overview and workflow index.
+Repository contract for coding agents working on `dp1-cli`, the Go CLI for [DP-1](https://github.com/display-protocol/dp1) (validate, sign, verify, draft, and publish via `internal/feed`).
 
-## Repository overview
+## Engineering principles
 
-- **Project:** dp1-cli — Go **command-line client** for [DP-1](https://github.com/display-protocol/dp1): validate, sign, verify, draft, and **create** documents on a compatible feed via `internal/feed`.
-- **Protocol:** [dp1-go](https://github.com/display-protocol/dp1-go) owns validation, signing, and verification semantics. This repo orchestrates; it does not fork JCS, payload hashing, or schema logic.
+Follow [Canon's engineering principles](https://github.com/feral-file/canon/blob/main/reference/engineering-principles.md) (the 5-step algorithm: question requirements, delete, simplify, shorten the cycle, automate last) and Canon's Error Correction Culture: PRs have no named approver or merge gate; safety comes from checks, harnesses, and fast correction.
 
-## Canonical documentation
+## Canonical docs and boundaries
 
-| Document | Role |
-| -------- | ---- |
-| `docs/architecture.md` | Package layout, dependency direction, flows. |
-| `docs/cli_design.md` | Operator contract: commands, flags, env vars, JSON output. **Must stay in sync** with user-visible behavior. |
-| `docs/go_coding_standards.md` | Go style expectations. |
+- [dp1-go](https://github.com/display-protocol/dp1-go) owns DP-1 validation, canonicalization (JCS), payload hashing, signing, and verification. Orchestrate it; never reimplement protocol semantics in `cmd/`.
+- `docs/architecture.md`: package layout, dependency direction, and flows. Update when package boundaries change.
+- `docs/cli_design.md`: operator contract (commands, flags, env vars, `--json` output via `internal/output`). Keep in sync with user-visible behavior.
+- `docs/go_coding_standards.md` and `DEVELOPMENT.md`: Go standards, build, and local tooling.
+- `.cursor/rules/`: Cursor-specific rule adapters.
 
-There is **no** in-repo OpenAPI for a server; feed compatibility is described in `docs/cli_design.md` and the target service’s docs.
+## Verification
 
-## Non-negotiables
+- Run `make check` (golangci-lint + race tests).
+- Run `make lint` when changing Markdown files.
+- Use Conventional Commits (`!` for breaking CLI behavior).
 
-- Prefer focused changes; avoid scope creep without explicit agreement.
-- Use dp1-go public APIs for DP-1 correctness; do not reimplement canonicalization in `cmd`.
-- Surface explicit errors; use `internal/output` for stable `--json` reporting.
-- Update `docs/cli_design.md` when CLI behavior changes; update `docs/architecture.md` when package boundaries change.
+## Review
 
-**Default “always on” set for agents:** everything in `.cursor/rules/` with `alwaysApply` except treat **`spec-driven.mdc`** as the extra gate for **large or ambiguous** work (new command families, multi-package refactors, contract changes). **`review-workflow.mdc`** applies when you are finishing a PR-sized change and need an externalized review pass.
-
-## Rule files (what to load when)
-
-| Rule | Essential for | Notes |
-| ---- | ------------- | ----- |
-| `01-master-design.mdc` | **Always** | Boundaries and canonical doc pointers. |
-| `10-go-coding-standards.mdc` | **Always** | Go readability, errors, testing style. |
-| `15-comment-contract.mdc` | **Always** | When code is non-obvious (credentials, HTTP, dp1-go edges). |
-| `20-architecture.mdc` | **Always** | Mirrors `docs/architecture.md` at high level. |
-| `21-cli-design.mdc` | **Always** | Mirrors `docs/cli_design.md`; Publish paths, `--json` contract. |
-| `35-testing-tdd.mdc` | **Always** | `make check`, test expectations. |
-| `spec-driven.mdc` | **Large / ambiguous work** | New command trees, wide refactors, contract shifts—plan first (no `PLANS.md` in this repo). |
-| `review-workflow.mdc` | **Before merge** | Reviewer sub-agent loop; see below. |
-
-**Feed-only concepts** (executor/store, OpenAPI, ETag, PostgreSQL) are **not** duplicated here; do not import workflows from other repos unless this project explicitly adopts them.
-
-## Required development sequence
-
-1. Refine small units and tests where practical.
-2. Implement production code.
-3. Run **`make check`** (golangci-lint + race tests).
-4. For Markdown changes, satisfy repo markdown lint when touched (`make lint` / CI).
-
-## Definition of done
-
-A change is complete when:
-
-1. **`make check`** passes (unless explicitly waived).
-2. Comments cover non-obvious intent where needed.
-3. User-visible behavior matches **`docs/cli_design.md`**; structure matches **`docs/architecture.md`** when applicable.
-4. The **`reviewer`** agent returns **`Verdict: accept`** per `prompts/code-review.md`.
-
-## Review workflow
-
-After implementation and green checks, run the review loop from `.cursor/rules/review-workflow.mdc`:
-
-1. Compact handoff (goal, files, decisions, checks, assumptions).
-2. Invoke the **`reviewer`** sub-agent: `.cursor/agents/reviewer.md`.
-3. On **`Verdict: revise`**, fix and repeat.
-4. Do not commit, push, or open a PR before **`Verdict: accept`** (per team policy in this file).
-
-**Reviewer source of truth:** `prompts/code-review.md`.
-
-## Commit messages
-
-Prefer [Conventional Commits](https://www.conventionalcommits.org/):
-
-- `feat`, `fix`, `refactor`, `test`, `chore`, `docs`, `build`, `ci`, `perf`, `style`
-- Optional scope; use `!` for breaking CLI behavior.
-
-## Further reading
-
-- `DEVELOPMENT.md` — clone, build, project tree, tooling.
-- `.cursor/agents/reviewer.md` — reviewer sub-agent definition.
+For non-trivial changes, run a fresh-context review using `prompts/code-review.md` (generated from Canon's `reference/review-contract.md`; never edit it by hand). Findings and verdicts are observability for the named human change owner, never a gate on commit, push, PR creation, merge, or release. This supersedes tool-specific rules that treat a local review verdict as a gate.
