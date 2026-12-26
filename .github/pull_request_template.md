@@ -13,10 +13,10 @@
 ## Checklist
 
 - [ ] I ran **`make check`** (or equivalent: `golangci-lint` + `go test ./... -race -count=1`).
-- [ ] I updated **docs** when behavior, flags, env vars, or JSON output shapes changed (`docs/cli_design.md`, and `docs/architecture.md` if package boundaries changed).
+- [ ] I updated **docs** when behavior, flags, env vars, or JSON output shapes changed (`docs/cli_design.md`).
 - [ ] Tests cover new logic or regressions where practical.
 - [ ] DP-1 / **dp1-go** semantics (validation, signing, canonicalization) are unchanged unless explicitly intentional and documented.
-- [ ] **Agent review (advisory):** for non-trivial changes, run a fresh-context review using `prompts/code-review.md` and hand material findings to the change owner.
+- [ ] **Agent review (advisory):** for non-trivial changes, run a fresh-context review and hand material findings to the change owner.
 
 ## Spec and compatibility
 

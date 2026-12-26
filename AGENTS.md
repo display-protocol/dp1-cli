@@ -9,17 +9,12 @@ Follow [Canon's engineering principles](https://github.com/feral-file/canon/blob
 ## Canonical docs and boundaries
 
 - [dp1-go](https://github.com/display-protocol/dp1-go) owns DP-1 validation, canonicalization (JCS), payload hashing, signing, and verification. Orchestrate it; never reimplement protocol semantics in `cmd/`.
-- `docs/architecture.md`: package layout, dependency direction, and flows. Update when package boundaries change.
 - `docs/cli_design.md`: operator contract (commands, flags, env vars, `--json` output via `internal/output`). Keep in sync with user-visible behavior.
-- `docs/go_coding_standards.md` and `DEVELOPMENT.md`: Go standards, build, and local tooling.
-- `.cursor/rules/`: Cursor-specific rule adapters.
+- Dependency direction: `cmd` → `internal/*` → (`dp1-go`, stdlib, third-party). Never import `cmd` from libraries; keep `internal/feed` HTTP-only (sends prepared bytes).
+- Never print secrets or private keys in human or `--json` output.
 
 ## Verification
 
 - Run `make check` (golangci-lint + race tests).
 - Run `make lint` when changing Markdown files.
 - Use Conventional Commits (`!` for breaking CLI behavior).
-
-## Review
-
-For non-trivial changes, run a fresh-context review using `prompts/code-review.md` (generated from Canon's `reference/review-contract.md`; never edit it by hand). Findings and verdicts are observability for the named human change owner, never a gate on commit, push, PR creation, merge, or release. This supersedes tool-specific rules that treat a local review verdict as a gate.
