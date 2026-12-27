@@ -36,15 +36,10 @@ Initialize config and optional signing key:
 ./dp1 key generate --save-config
 ```
 
-Validate a playlist:
+Validate a playlist (add `--json` for machine-readable output):
 
 ```bash
 ./dp1 playlist validate ./playlist.json
-```
-
-Machine-readable output:
-
-```bash
 ./dp1 playlist validate ./playlist.json --json
 ```
 
@@ -58,13 +53,6 @@ export DP1_FEED_URL="https://your-feed.example"
 ## Documentation
 
 - **[docs/cli_design.md](docs/cli_design.md)** — Commands, flags, env vars, and JSON output
-
-## Contributing
-
-1. Open an issue or discussion to align on larger changes when useful.
-2. Branch from `main` or `develop`, keep commits focused.
-3. Run **`make check`** (lint + race tests) before pushing.
-4. Open a pull request using the repository template and describe behavior changes and spec ties (DP-1 / dp1-go) when relevant.
 
 ## License
 

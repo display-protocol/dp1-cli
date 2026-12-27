@@ -1,161 +1,67 @@
-# CLI design
+# CLI Design
 
-**Normative contract for this repo:** the implemented Cobra commands and flags under `cmd/`, plus stable JSON shapes from `internal/output`. When behavior changes, update **this document** and any affected tests.
+Operator-facing contract for **dp1-cli** (commands, flags, config, env vars, HTTP behavior, and `--json` shapes). See [`README.md`](../README.md) for install and quick start, and [dp1-feed-v2](https://github.com/display-protocol/dp1-feed-v2) (`api/openapi.yaml`) for server-side `publish` semantics.
 
-**Scope:** This document is the **operator-facing** surface (commands, configuration, env vars, output). For installing and running checks locally, see [`README.md`](../README.md).
+## Global Behavior
 
-**Related:** If you use [dp1-feed-v2](https://github.com/display-protocol/dp1-feed-v2), its HTTP API (including OpenAPI) defines server-side semantics for **`publish`**; the CLI assumes a compatible feed unless noted below.
+- **Binary name:** `dp1`
+- **`--json` (persistent root flag):** encodes both success and error objects as JSON to **stdout** for piping; inspect `ok` to distinguish outcomes.
 
----
+## Config & Environment Variables
 
-## Global behavior
+- **Path:** `~/.dp1/config.yaml` (`dp1 config path`; `dp1 init` creates defaults if missing).
+- **Writable keys (`dp1 config set KEY VALUE`; `VALUE` may be `-` for stdin):** `signing.private_key`, `signing.public_key`, `feed.url`, `defaults.output_format` (`human` or `json`).
+- **`dp1 config show`:** prints merged config with defaults applied (YAML in human mode, `ConfigShowOK` with `--json`).
 
-- **Binary name:** `dp1` (when built with `go build -o dp1 .`).
-- **Machine output:** **`--json`** (persistent flag on the root command). When set, success and error objects are JSON-encoded to **stdout** (errors are still JSON to stdout for easy piping—mirror human mode by checking the `ok` field where applicable).
+| Variable | Purpose |
+| -------- | ------- |
+| `DP1_PRIVATE_KEY` | Hex Ed25519 private key (seed or expanded) for `sign` when `--private-key` and config are unset. |
+| `DP1_FEED_URL` | Base feed URL for `publish` when `--feed-url` is unset. |
 
----
+Feed URL precedence: **`flag → env → config`** (must be non-empty after resolution). Published documents authenticate via their embedded signature; no API key is sent.
 
-## Config file
+## Input Sources (`<source>`)
 
-- **Path:** `~/.dp1/config.yaml` (see `dp1 config path`).
-- **Initialization:** `dp1 init` creates `~/.dp1` and writes the default file if missing.
-- **Keys writable via `dp1 config set`:**  
-  `signing.private_key`, `signing.public_key`, `feed.url`, `defaults.output_format` (`human` or `json`).
-- **View merged config:** `dp1 config show` (defaults applied for missing fields). Human mode prints YAML; **`--json`** emits **`ConfigShowOK`** (see JSON shapes).
-
----
-
-## Environment variables
-
-| Variable | Used for |
-| -------- | -------- |
-| **`DP1_PRIVATE_KEY`** | Hex Ed25519 private key (seed or expanded) for `sign` subcommands when `--private-key` and config are unset. |
-| **`DP1_FEED_URL`** | Base URL for `publish` when `--feed-url` and `feed.url` are unset (non-empty flag wins). |
-
-Precedence for the feed URL is implemented in `internal/feed.ResolveBaseURL`: **flag → env → config** (URL must be non-empty after resolution). Published documents are authenticated by their embedded signature, so no API key is sent.
-
----
-
-## Input sources (`<source>`)
-
-Commands that take **`<source>`** (`validate`, `verify`, `publish`) load JSON via `internal/input.ReadSource`:
+`validate`, `verify`, and `publish` accept `<source>` as:
 
 | Form | Meaning |
 | ---- | ------- |
-| **`-`** or **empty** | Read **stdin**. |
-| **`http://` / `https://`** | Fetch with GET (bounded client timeout; follows command cancellation / signal-driven shutdown; `User-Agent: dp1-cli/1.0`). |
-| **File path** | Read bytes from disk. |
-| **Other non-file string** | If valid standard base64, decode; otherwise treat as file path error path. |
+| `-` or empty | Read **stdin**. |
+| `http://` / `https://` | HTTP `GET` (bounded timeout, signal cancellation, `User-Agent: dp1-cli/1.0`). |
+| File path | Read bytes from disk. |
+| Other non-file string | Decode as standard base64 if valid; otherwise return a file error. |
 
 Unsupported URL schemes are rejected explicitly.
 
----
-
-## Command tree (summary)
+## Command Tree
 
 | Command | Purpose |
 | ------- | ------- |
-| `dp1 version` | Print dp1-cli, dp1-go, and Go versions (`--json` supported). |
-| `dp1 init` | Create config dir and default `config.yaml` if missing. |
-| `dp1 config …` | `path`, `show`, `get KEY`, `set KEY VALUE` (VALUE may be `-` for stdin line). |
-| `dp1 key …` | `generate`, `import`, `show` (Ed25519 for DP-1 multi-signatures). See **Key commands** below. |
-| `dp1 playlist …` | `validate`, `verify`, `create`, `sign`, `publish` |
-| `dp1 group …` | `validate`, `verify`, `create`, `sign`, `publish` |
-| `dp1 channel …` | `validate`, `verify`, `create`, `sign`, `publish` |
+| `dp1 version` | Print `dp1-cli`, `dp1-go`, and Go versions (`--json` supported). |
+| `dp1 init` | Create `~/.dp1` and default `config.yaml` if missing. |
+| `dp1 config …` | `path`, `show`, `get KEY`, `set KEY VALUE`. |
+| `dp1 key …` | `generate`, `import`, `show` (Ed25519 multi-signatures). |
+| `dp1 playlist \| group \| channel …` | `validate`, `verify`, `create`, `sign`, `publish`. |
 
----
+## Document Commands
 
-## Document commands
+- **`validate <source>`:** validates against the resource's DP-1 schema. `--allow-unsigned` accepts a draft whose **only** schema error is missing/empty `signatures`/`signature` (does not verify cryptography; `verify` and `publish` still require signatures). For playlists with `dpVersion` ≥ `1.2.0`, enforces DP-1 §6: every `evm` contract of `onChain` or `seriesRegistry` provenance must carry `provenance.contract.chainId`, failing `validate`, `sign`, and `publish` with `items[<index>] (id <id>)`.
+- **`verify <source>`:** validates and verifies signatures. `--pubkey` filters verification to a matching key (`did:key`, `did:pkh`, Ed25519 hex, or Ethereum address).
+- **`create`:** writes an interactive unsigned draft to stdout or `-o` / `--output`; `playlist create` defaults `dpVersion` to `1.2.0` and reads `contract.seriesId` as decimal text.
+- **`sign <file>`:** adds or replaces (matching trimmed `kid` and case-insensitive `role`) one v1.1+ Ed25519 multi-signature while preserving unknown top-level fields. Flags: `--private-key` (else `DP1_PRIVATE_KEY`, else `signing.private_key`), `--role` (defaults: `curator` for playlist/group, `publisher` for channel), `--ts` (RFC3339, default now), `-o` / `--output` (default overwrites `<file>`; `-` for stdout). `playlist sign` enforces the `1.2.0` `chainId` rule before writing.
+- **`publish <source>`:** validates (including the playlist `chainId` rule), then `POST`s to `/api/v1/playlists`, `/api/v1/playlist-groups`, or `/api/v1/channels` (`--feed-url` overrides env/config). Expects HTTP **`201 Created`** (other 2xx codes are not treated as success). Non-201 JSON bodies (`{"error":"...","message":"..."}`) are surfaced in the error message / JSON `error` field. `publish` wraps feed **create** (`POST`) only — `PUT`/`PATCH`/`DELETE`, registry endpoints, and conditional `GET` (`ETag`) are not exposed.
 
-### `validate <source>`
+## Key Commands & Secret Suppression
 
-- Runs the appropriate **`dp1.ParseAndValidate*`** for the resource.
-- **`--allow-unsigned`:** when schema validation fails **only** because `signatures` / legacy `signature` are missing or `signatures` is an empty array, treat the document as a valid **unsigned draft** (decode fields for output; does not verify cryptographic signatures). Any other schema error still fails. Use after **`create`** and before **`sign`**; **`publish`** and **`verify`** still require a fully valid signed document.
-- Human success: short summary with id/title/version fields when present; unsigned drafts include a note to run **`sign`** next.
-- JSON success: see **`ValidateOK`** in `internal/output` (`ok: true`; `unsignedDraft: true` when `--allow-unsigned` accepted a signature-only failure).
-- **Producer rules (playlists):** after schema validation, `internal/producer` applies the DP-1 rules the schema cannot check. Today that is DP-1 v1.2.0 §6: a playlist declaring **`dpVersion` ≥ 1.2.0** must carry **`provenance.contract.chainId`** on every contract whose `chain` is `evm` and whose provenance `type` is `onChain` or `seriesRegistry`. A violation fails `validate` (signed or `--allow-unsigned` draft) with an error naming each item as `items[<index>] (id <id>)`. Documents declaring an earlier `dpVersion` are not affected. **`sign`** and **`publish`** apply the same check (see below).
+- **`key generate --save-config`:** writes `signing.private_key` and `signing.public_key` to `~/.dp1/config.yaml` and **never prints the private key** to stdout (human or `--json` — only public `did:key`, public hex, and save confirmation).
+- **`key generate` (without `--save-config`):** prints the private key hex (`private_key_hex_expanded` in `--json`).
+- **`key import`:** writes a private key to config; stdout prints public `did:key` only.
+- **`key show`:** prints public key material from flag, env, or config (never secrets).
 
-### `verify <source>`
-
-- Validates then **`verify.Run`** for the resource type.
-- **`--pubkey`:** optional filter—verify only signatures matching that key (accepts `did:key`, `did:pkh`, Ed25519 hex, Ethereum address forms as implemented in `internal/verify`).
-- JSON success: **`VerifyOK`**.
-
-### `create`
-
-- Interactive draft to stdout or **`-o` / `--output`** path. Drafts are **unsigned**; run **`sign`** before relying on them for publish or verification.
-- **`playlist create`** defaults **`dpVersion`** to **`1.2.0`**. Its provenance prompts ask for **`chainId`** right after each `chain` (contract and every dependency): **`evm`** requires one, chosen from Ethereum (`eip155:1`), Base (`eip155:8453`), Arbitrum One (`eip155:42161`), OP Mainnet (`eip155:10`) or any other `eip155:<chain id>`; **`tezos`** defaults to `tezos:NetXdQprcVkpaWU` (type `none` to omit); **`other`** is optional; **`bitmark`** is not asked (it carries none). Each value is checked against the family as the schema does. `contract.seriesId` is entered as decimal text, so ids too large for a JSON number stay exact. Mouse interaction flags answered "no" are left out of the document rather than written as `false`, which dp1-go reads as revoking an inherited interaction.
-- **`playlist create`**, **`group create`**, and **`channel create`** share a baseline prompt order where it fits: optional resource **id** (UUID v4, generated when blank), **title**, optional **slug** (when blank, the CLI derives one capped at **24 characters**: a truncated normalized title stem plus `-` and the **last 12-character hexadecimal block of a UUID v4**; if the title cannot be normalized, the slug is **24 random `a-z` / `0-9` characters** — no generic stem like `untitled`), optional **created** (default now), then type-specific prompts. **`channel create`** asks extension **version** first (playlist **`dpVersion`** analogue).
-
-### `sign <file>`
-
-- Adds or updates one **v1.1+** multi-signature using dp1-go signing helpers (`internal/jsonsign`), preserving unknown top-level fields. If **`signatures`** already contains an entry with the same **`kid`** and **`role`** (after trimming surrounding whitespace; **`role`** compared case-insensitively), that entry is **replaced** by the new signature so each **`kid`/`role` pair is unique**—re-signing refreshes the slot instead of duplicating it.
-- **`--private-key`:** hex key; else **`DP1_PRIVATE_KEY`**; else **`signing.private_key`** in config.
-- **`--role`:** valid roles include `curator`, `feed`, `agent`, `institution`, `licensor`, and (for channels) `publisher`. Defaults: **`playlist sign`** and **`group sign`** default to **`curator`**; **`channel sign`** defaults to **`publisher`**.
-- **`--ts`:** RFC3339 timestamp (default: now).
-- **`--output` / `-o`:** write signed doc (default: overwrite `<file>`; `-` for stdout).
-- **`playlist sign`** validates the signed result, including the producer rules above, before writing it: a `1.2.0` playlist with an `evm` contract missing `chainId` is refused and nothing is written.
-
-### `publish <source>`
-
-- Reads bytes, validates, **`POST`** to:
-
-  | Resource | Path |
-  | -------- | ---- |
-  | playlist | `/api/v1/playlists` |
-  | group | `/api/v1/playlist-groups` |
-  | channel | `/api/v1/channels` |
-
-- **`--feed-url`:** override env/config for this invocation.
-- **`playlist publish`** applies the producer rules above before sending, so a non-conforming `1.2.0` playlist is never posted.
-- Success when HTTP status is **`201 Created`**; the CLI prints the response body (pretty-printed in human mode when valid JSON).
-- JSON success: **`PublishOK`** (`ok`, `resource`, `feed`, `statusCode`, `response`).
-
-Feeds that return another 2xx for create may not be recognized as success by this client.
-
----
-
-## Key commands
-
-### `key generate`
-
-- Creates a new Ed25519 key pair.
-- **`--save-config`:** writes `signing.private_key` and `signing.public_key` to `~/.dp1/config.yaml`. **Does not print the private key** to stdout (human or `--json`); only public `did:key`, public hex, and a save confirmation. Use this for the usual post-`init` setup.
-- Without **`--save-config`:** prints the private key hex so the operator can copy it elsewhere (`private_key_hex_expanded` in `--json`).
-
-### `key import` / `key show`
-
-- **`import`:** stores a private key in config; stdout shows public `did:key` only.
-- **`show`:** prints public material from flag, env, or config (never secrets).
-
----
-
-## JSON output shapes (stable for scripting)
-
-Types are defined in `internal/output`:
+## Stable `--json` Output Shapes
 
 - **`ValidateOK`:** `ok`, `resource`, optional `dpVersion` / `version`, `id`, `title`, `unsignedDraft`, `message`.
 - **`VerifyOK`:** `ok`, `resource`, optional `mode`, `message`, `pubkeyMatch`.
 - **`PublishOK`:** `ok`, `resource`, `feed`, `statusCode`, `response` (raw JSON from server).
-- **`ConfigShowOK`:** `ok`, `signing` (`private_key`, `public_key`), `feed` (`url`), `defaults` (`output_format`) — merged view, same keys as `config.yaml`.
-- **`ErrorReport`:** `ok: false`, `command`, `error` (and optional `resource` when set by callers).
-
----
-
-## Feed errors
-
-On non-201 responses for `publish`, the CLI parses JSON bodies shaped like `{"error":"...","message":"..."}` when present and includes them in a thrown error string / JSON `error` field (`internal/feed.APIError`).
-
----
-
-## Compatibility notes
-
-- **Signing and hashing** follow DP-1 and dp1-go; the CLI does not add alternate canonicalization.
-- **Publish** is a thin wrapper around feed **create** semantics; PATCH/PUT/DELETE, registry endpoints, and conditional GET (ETag) are **not** exposed here.
-- For channel and group documents, validation requires dp1-go builds with the same extension/core schema alignment as your target feed.
-
----
-
-## Further reading
-
-- [DP-1 Specification](https://github.com/display-protocol/dp1)
+- **`ConfigShowOK`:** `ok`, `signing` (`private_key`, `public_key`), `feed` (`url`), `defaults` (`output_format`).
+- **`ErrorReport`:** `ok: false`, `command`, `error`, optional `resource`.
