@@ -2,7 +2,7 @@
 
 **Normative contract for this repo:** the implemented Cobra commands and flags under `cmd/`, plus stable JSON shapes from `internal/output`. When behavior changes, update **this document** and any affected tests.
 
-**Companion:** [`docs/architecture.md`](architecture.md) describes packages and data flow; this document is the **operator-facing** surface (commands, configuration, env vars, output). For building and testing the CLI, see [`DEVELOPMENT.md`](../DEVELOPMENT.md).
+**Scope:** This document is the **operator-facing** surface (commands, configuration, env vars, output). For installing and running checks locally, see [`README.md`](../README.md).
 
 **Related:** If you use [dp1-feed-v2](https://github.com/display-protocol/dp1-feed-v2), its HTTP API (including OpenAPI) defines server-side semantics for **`publish`**; the CLI assumes a compatible feed unless noted below.
 
@@ -158,5 +158,4 @@ On non-201 responses for `publish`, the CLI parses JSON bodies shaped like `{"er
 
 ## Further reading
 
-- [`docs/architecture.md`](architecture.md)
 - [DP-1 Specification](https://github.com/display-protocol/dp1)
